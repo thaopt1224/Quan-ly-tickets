@@ -1,0 +1,744 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import Modal from '../components/Modal'
+import {
+  TICKET_PRIORITY,
+  TICKET_STATUS,
+  TICKET_TYPES,
+  SPRINT_STATUS,
+  TAG_COLORS,
+  labelOf,
+} from '../lib/constants'
+import { useAuth } from '../context/AuthContext'
+import { listActiveUsers } from '../services/authService'
+import { getProject, listProjectMembers } from '../services/projectService'
+import { createSprint, listSprints } from '../services/sprintService'
+import { createTag, listTags } from '../services/tagService'
+import { createTicket, deleteTicket, listTickets, updateTicket } from '../services/ticketService'
+
+const emptyTicketForm = {
+  title: '',
+  description: '',
+  status: 'todo',
+  priority: 'medium',
+  ticketType: 'task',
+  sprintId: '',
+  assigneeIds: [],
+  tagIds: [],
+  startDate: '',
+  dueDate: '',
+  estimatedHours: '',
+}
+
+export default function ProjectDetailPage() {
+  const { projectId } = useParams()
+  const { user } = useAuth()
+
+  const [project, setProject] = useState(null)
+  const [tickets, setTickets] = useState([])
+  const [sprints, setSprints] = useState([])
+  const [tags, setTags] = useState([])
+  const [members, setMembers] = useState([])
+  const [usersById, setUsersById] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const [filters, setFilters] = useState({
+    q: '',
+    status: '',
+    priority: '',
+    assigneeId: '',
+    tagId: '',
+    sprintId: '',
+  })
+
+  const [ticketModal, setTicketModal] = useState(null)
+  const [ticketForm, setTicketForm] = useState(emptyTicketForm)
+  const [sprintModal, setSprintModal] = useState(false)
+  const [tagModal, setTagModal] = useState(false)
+  const [sprintForm, setSprintForm] = useState({
+    name: '',
+    startDate: '',
+    endDate: '',
+    status: 'planning',
+  })
+  const [tagForm, setTagForm] = useState({ name: '', color: TAG_COLORS[0] })
+  const [submitting, setSubmitting] = useState(false)
+
+  const memberUsers = useMemo(
+    () => members.map((m) => usersById[m.userId]).filter(Boolean),
+    [members, usersById],
+  )
+
+  const tagsById = useMemo(() => Object.fromEntries(tags.map((t) => [t.id, t])), [tags])
+  const sprintsById = useMemo(() => Object.fromEntries(sprints.map((s) => [s.id, s])), [sprints])
+
+  async function loadAll() {
+    setLoading(true)
+    setError('')
+    try {
+      const [projectData, memberList, userList, sprintList, tagList, ticketList] =
+        await Promise.all([
+          getProject(projectId),
+          listProjectMembers(projectId),
+          listActiveUsers(),
+          listSprints(projectId),
+          listTags(projectId),
+          listTickets(projectId, filters),
+        ])
+
+      if (!projectData) {
+        setError('Không tìm thấy project')
+        setProject(null)
+        return
+      }
+
+      setProject(projectData)
+      setMembers(memberList)
+      setUsersById(Object.fromEntries(userList.map((u) => [u.id, u])))
+      setSprints(sprintList)
+      setTags(tagList)
+      setTickets(ticketList)
+    } catch (err) {
+      setError(err.message || 'Không tải được dữ liệu project')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadAll()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId])
+
+  useEffect(() => {
+    if (!project) return
+    listTickets(projectId, filters)
+      .then(setTickets)
+      .catch((err) => setError(err.message || 'Lọc ticket thất bại'))
+  }, [filters, projectId, project])
+
+  function openCreateTicket() {
+    setTicketForm(emptyTicketForm)
+    setTicketModal('create')
+  }
+
+  function openEditTicket(ticket) {
+    setTicketForm({
+      title: ticket.title || '',
+      description: ticket.description || '',
+      status: ticket.status || 'todo',
+      priority: ticket.priority || 'medium',
+      ticketType: ticket.ticketType || 'task',
+      sprintId: ticket.sprintId || '',
+      assigneeIds: ticket.assigneeIds || [],
+      tagIds: ticket.tagIds || [],
+      startDate: ticket.startDate || '',
+      dueDate: ticket.dueDate || '',
+      estimatedHours: ticket.estimatedHours ?? '',
+    })
+    setTicketModal(ticket)
+  }
+
+  function toggleArrayValue(field, id) {
+    setTicketForm((prev) => ({
+      ...prev,
+      [field]: prev[field].includes(id)
+        ? prev[field].filter((x) => x !== id)
+        : [...prev[field], id],
+    }))
+  }
+
+  async function handleSaveTicket(e) {
+    e.preventDefault()
+    setSubmitting(true)
+    setError('')
+    try {
+      const payload = {
+        title: ticketForm.title,
+        description: ticketForm.description,
+        status: ticketForm.status,
+        priority: ticketForm.priority,
+        ticketType: ticketForm.ticketType,
+        sprintId: ticketForm.sprintId || null,
+        assigneeIds: ticketForm.assigneeIds,
+        tagIds: ticketForm.tagIds,
+        startDate: ticketForm.startDate || null,
+        dueDate: ticketForm.dueDate || null,
+        estimatedHours:
+          ticketForm.estimatedHours === '' ? null : Number(ticketForm.estimatedHours),
+      }
+
+      if (ticketModal === 'create') {
+        await createTicket(projectId, {
+          ...payload,
+          reporterId: user.uid,
+        })
+      } else {
+        await updateTicket(ticketModal.id, payload)
+      }
+
+      setTicketModal(null)
+      await loadAll()
+    } catch (err) {
+      setError(err.message || 'Lưu ticket thất bại')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleDeleteTicket(ticket) {
+    if (!window.confirm(`Xoá ticket ${project.key}-${ticket.ticketNumber}?`)) return
+    try {
+      await deleteTicket(ticket.id)
+      await loadAll()
+    } catch (err) {
+      setError(err.message || 'Xoá ticket thất bại')
+    }
+  }
+
+  async function handleCreateSprint(e) {
+    e.preventDefault()
+    setSubmitting(true)
+    try {
+      await createSprint(projectId, sprintForm)
+      setSprintModal(false)
+      setSprintForm({ name: '', startDate: '', endDate: '', status: 'planning' })
+      await loadAll()
+    } catch (err) {
+      setError(err.message || 'Tạo sprint thất bại')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleCreateTag(e) {
+    e.preventDefault()
+    setSubmitting(true)
+    try {
+      await createTag(projectId, tagForm)
+      setTagModal(false)
+      setTagForm({ name: '', color: TAG_COLORS[0] })
+      await loadAll()
+    } catch (err) {
+      setError(err.message || 'Tạo tag thất bại')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  if (loading) {
+    return <div className="page"><div className="empty">Đang tải project...</div></div>
+  }
+
+  if (!project) {
+    return (
+      <div className="page">
+        <div className="error-box">{error || 'Project không tồn tại'}</div>
+        <Link className="btn btn-ghost" to="/" style={{ marginTop: '1rem' }}>
+          ← Về danh sách
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <Link to="/" className="muted">
+            ← Projects
+          </Link>
+          <h1>
+            <span className="project-key" style={{ marginRight: '0.5rem' }}>
+              {project.key}
+            </span>
+            {project.name}
+          </h1>
+          <p>Quản lý ticket, sprint và tag trong project.</p>
+        </div>
+        <div className="form-actions">
+          <button className="btn btn-ghost" type="button" onClick={() => setSprintModal(true)}>
+            + Sprint
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={() => setTagModal(true)}>
+            + Tag
+          </button>
+          <button className="btn btn-primary" type="button" onClick={openCreateTicket}>
+            + Ticket
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="error-box" style={{ marginBottom: '1rem' }}>{error}</div>}
+
+      <div className="split">
+        <div className="stack">
+          <div className="filters">
+            <input
+              placeholder="Tìm theo title / số ticket..."
+              value={filters.q}
+              onChange={(e) => setFilters((p) => ({ ...p, q: e.target.value }))}
+            />
+            <select
+              value={filters.status}
+              onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))}
+            >
+              <option value="">Mọi status</option>
+              {TICKET_STATUS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filters.priority}
+              onChange={(e) => setFilters((p) => ({ ...p, priority: e.target.value }))}
+            >
+              <option value="">Mọi priority</option>
+              {TICKET_PRIORITY.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filters.assigneeId}
+              onChange={(e) => setFilters((p) => ({ ...p, assigneeId: e.target.value }))}
+            >
+              <option value="">Mọi assignee</option>
+              {memberUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filters.tagId}
+              onChange={(e) => setFilters((p) => ({ ...p, tagId: e.target.value }))}
+            >
+              <option value="">Mọi tag</option>
+              {tags.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={() =>
+                setFilters({
+                  q: '',
+                  status: '',
+                  priority: '',
+                  assigneeId: '',
+                  tagId: '',
+                  sprintId: '',
+                })
+              }
+            >
+              Reset
+            </button>
+          </div>
+
+          <div className="panel">
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Ticket</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Assignees</th>
+                    <th>Tags</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tickets.length === 0 ? (
+                    <tr>
+                      <td colSpan={6}>
+                        <div className="empty">Chưa có ticket phù hợp bộ lọc.</div>
+                      </td>
+                    </tr>
+                  ) : (
+                    tickets.map((ticket) => (
+                      <tr key={ticket.id}>
+                        <td>
+                          <strong>
+                            {project.key}-{ticket.ticketNumber}
+                          </strong>
+                          <div>{ticket.title}</div>
+                          <div className="muted" style={{ fontSize: '0.8rem' }}>
+                            {labelOf(TICKET_TYPES, ticket.ticketType)}
+                            {ticket.sprintId
+                              ? ` · ${sprintsById[ticket.sprintId]?.name || 'Sprint'}`
+                              : ''}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`badge status-${ticket.status}`}>
+                            {labelOf(TICKET_STATUS, ticket.status)}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`badge priority-${ticket.priority}`}>
+                            {labelOf(TICKET_PRIORITY, ticket.priority)}
+                          </span>
+                        </td>
+                        <td>
+                          {(ticket.assigneeIds || [])
+                            .map((id) => usersById[id]?.fullName || 'Unknown')
+                            .join(', ') || <span className="muted">—</span>}
+                        </td>
+                        <td>
+                          <div className="tag-list">
+                            {(ticket.tagIds || []).map((id) => {
+                              const tag = tagsById[id]
+                              if (!tag) return null
+                              return (
+                                <span
+                                  key={id}
+                                  className="tag-pill"
+                                  style={{ background: tag.color }}
+                                >
+                                  {tag.name}
+                                </span>
+                              )
+                            })}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="form-actions">
+                            <button
+                              className="btn btn-ghost"
+                              type="button"
+                              onClick={() => openEditTicket(ticket)}
+                            >
+                              Sửa
+                            </button>
+                            <button
+                              className="btn btn-danger"
+                              type="button"
+                              onClick={() => handleDeleteTicket(ticket)}
+                            >
+                              Xoá
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div className="stack">
+          <div className="panel panel-body">
+            <h3 style={{ marginTop: 0 }}>Thành viên</h3>
+            {memberUsers.length === 0 ? (
+              <p className="muted">Chưa có thành viên.</p>
+            ) : (
+              <div className="stack" style={{ gap: '0.45rem' }}>
+                {memberUsers.map((u) => (
+                  <div key={u.id}>
+                    <strong>{u.fullName}</strong>
+                    <div className="muted" style={{ fontSize: '0.82rem' }}>
+                      {u.email}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="panel panel-body">
+            <h3 style={{ marginTop: 0 }}>Sprints</h3>
+            {sprints.length === 0 ? (
+              <p className="muted">Chưa có sprint.</p>
+            ) : (
+              <div className="stack" style={{ gap: '0.55rem' }}>
+                {sprints.map((s) => (
+                  <div key={s.id} className="meta-item">
+                    <strong>{s.name}</strong>
+                    <div className="muted" style={{ fontSize: '0.8rem' }}>
+                      {labelOf(SPRINT_STATUS, s.status)}
+                      {s.startDate || s.endDate
+                        ? ` · ${s.startDate || '?'} → ${s.endDate || '?'}`
+                        : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="panel panel-body">
+            <h3 style={{ marginTop: 0 }}>Tags</h3>
+            {tags.length === 0 ? (
+              <p className="muted">Chưa có tag.</p>
+            ) : (
+              <div className="tag-list">
+                {tags.map((t) => (
+                  <span key={t.id} className="tag-pill" style={{ background: t.color }}>
+                    {t.name}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {ticketModal && (
+        <Modal
+          title={ticketModal === 'create' ? 'Tạo ticket' : `Sửa ${project.key}-${ticketModal.ticketNumber}`}
+          onClose={() => setTicketModal(null)}
+        >
+          <form className="form" onSubmit={handleSaveTicket}>
+            <div className="form-row">
+              <label>Title</label>
+              <input
+                value={ticketForm.title}
+                onChange={(e) => setTicketForm((p) => ({ ...p, title: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="form-row">
+              <label>Mô tả</label>
+              <textarea
+                value={ticketForm.description}
+                onChange={(e) => setTicketForm((p) => ({ ...p, description: e.target.value }))}
+              />
+            </div>
+            <div className="meta-grid">
+              <div className="form-row">
+                <label>Status</label>
+                <select
+                  value={ticketForm.status}
+                  onChange={(e) => setTicketForm((p) => ({ ...p, status: e.target.value }))}
+                >
+                  {TICKET_STATUS.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-row">
+                <label>Priority</label>
+                <select
+                  value={ticketForm.priority}
+                  onChange={(e) => setTicketForm((p) => ({ ...p, priority: e.target.value }))}
+                >
+                  {TICKET_PRIORITY.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-row">
+                <label>Type</label>
+                <select
+                  value={ticketForm.ticketType}
+                  onChange={(e) => setTicketForm((p) => ({ ...p, ticketType: e.target.value }))}
+                >
+                  {TICKET_TYPES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-row">
+                <label>Sprint</label>
+                <select
+                  value={ticketForm.sprintId}
+                  onChange={(e) => setTicketForm((p) => ({ ...p, sprintId: e.target.value }))}
+                >
+                  <option value="">Không gán</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-row">
+                <label>Start date</label>
+                <input
+                  type="date"
+                  value={ticketForm.startDate}
+                  onChange={(e) => setTicketForm((p) => ({ ...p, startDate: e.target.value }))}
+                />
+              </div>
+              <div className="form-row">
+                <label>Due date</label>
+                <input
+                  type="date"
+                  value={ticketForm.dueDate}
+                  onChange={(e) => setTicketForm((p) => ({ ...p, dueDate: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Estimate (hours)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={ticketForm.estimatedHours}
+                onChange={(e) =>
+                  setTicketForm((p) => ({ ...p, estimatedHours: e.target.value }))
+                }
+              />
+            </div>
+            <div className="form-row">
+              <label>Assignees</label>
+              <div className="checkbox-list">
+                {memberUsers.map((u) => (
+                  <label key={u.id}>
+                    <input
+                      type="checkbox"
+                      checked={ticketForm.assigneeIds.includes(u.id)}
+                      onChange={() => toggleArrayValue('assigneeIds', u.id)}
+                    />
+                    {u.fullName}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Tags</label>
+              <div className="checkbox-list">
+                {tags.length === 0 ? (
+                  <span className="muted">Chưa có tag. Hãy tạo tag trước.</span>
+                ) : (
+                  tags.map((t) => (
+                    <label key={t.id}>
+                      <input
+                        type="checkbox"
+                        checked={ticketForm.tagIds.includes(t.id)}
+                        onChange={() => toggleArrayValue('tagIds', t.id)}
+                      />
+                      {t.name}
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                {submitting ? 'Đang lưu...' : 'Lưu ticket'}
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={() => setTicketModal(null)}>
+                Huỷ
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {sprintModal && (
+        <Modal title="Tạo sprint" onClose={() => setSprintModal(false)}>
+          <form className="form" onSubmit={handleCreateSprint}>
+            <div className="form-row">
+              <label>Tên sprint</label>
+              <input
+                value={sprintForm.name}
+                onChange={(e) => setSprintForm((p) => ({ ...p, name: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="meta-grid">
+              <div className="form-row">
+                <label>Start</label>
+                <input
+                  type="date"
+                  value={sprintForm.startDate}
+                  onChange={(e) => setSprintForm((p) => ({ ...p, startDate: e.target.value }))}
+                />
+              </div>
+              <div className="form-row">
+                <label>End</label>
+                <input
+                  type="date"
+                  value={sprintForm.endDate}
+                  onChange={(e) => setSprintForm((p) => ({ ...p, endDate: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Status</label>
+              <select
+                value={sprintForm.status}
+                onChange={(e) => setSprintForm((p) => ({ ...p, status: e.target.value }))}
+              >
+                {SPRINT_STATUS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                Tạo sprint
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={() => setSprintModal(false)}>
+                Huỷ
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {tagModal && (
+        <Modal title="Tạo tag" onClose={() => setTagModal(false)}>
+          <form className="form" onSubmit={handleCreateTag}>
+            <div className="form-row">
+              <label>Tên tag</label>
+              <input
+                value={tagForm.name}
+                onChange={(e) => setTagForm((p) => ({ ...p, name: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="form-row">
+              <label>Màu</label>
+              <div className="tag-list">
+                {TAG_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    className="tag-pill"
+                    style={{
+                      background: color,
+                      outline: tagForm.color === color ? '2px solid #152033' : 'none',
+                      outlineOffset: 2,
+                    }}
+                    onClick={() => setTagForm((p) => ({ ...p, color }))}
+                  >
+                    {color}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                Tạo tag
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={() => setTagModal(false)}>
+                Huỷ
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}

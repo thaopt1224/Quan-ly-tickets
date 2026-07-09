@@ -1,0 +1,70 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return signedIn() && userDoc().role == 'admin';
+    }
+
+    match /settings/{docId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && docId == 'app'
+        && !exists(/databases/$(database)/documents/settings/app);
+      allow update: if isAdmin()
+        || (signedIn()
+            && docId == 'app'
+            && request.resource.data.bootstrapped == true);
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow create: if isSelf(userId);
+      allow update: if isSelf(userId) || isAdmin();
+    }
+
+    match /invites/{inviteId} {
+      // Token trong URL là bí mật; cho phép đọc 1 invite khi nhận lời mời
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.acceptedBy == request.auth.uid);
+    }
+
+    match /projects/{projectId} {
+      allow read, create, update, delete: if signedIn();
+    }
+
+    match /project_members/{memberId} {
+      allow read, create, update, delete: if signedIn();
+    }
+
+    match /tickets/{ticketId} {
+      allow read, create, update, delete: if signedIn();
+    }
+
+    match /sprints/{sprintId} {
+      allow read, create, update, delete: if signedIn();
+    }
+
+    match /tags/{tagId} {
+      allow read, create, update, delete: if signedIn();
+    }
+  }
+}

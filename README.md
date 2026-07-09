@@ -20,12 +20,45 @@ MVP theo thiết kế trong `quan-ly-tickets_thiet-ke.xlsx` và `thiet-ke-databa
 - Activity log
 - Kanban dashboard
 
+## Deploy Firebase Hosting
+
+App đã cấu hình sẵn `firebase.json` (public = `dist`, SPA rewrite).
+
+### 1. Đăng nhập đúng tài khoản sở hữu project `quan-ly-tickets`
+
+```bash
+npx firebase-tools logout
+npx firebase-tools login
+```
+
+Chọn đúng Google account đã tạo Firebase project.
+
+### 2. Bật Hosting trên Console (lần đầu)
+
+Firebase Console → project **quan-ly-tickets** → **Hosting** → **Get started**.
+
+### 3. Build + deploy
+
+```bash
+npm run deploy
+```
+
+Sau khi xong, URL dạng:
+
+`https://quan-ly-tickets.web.app`
+
+### 4. Cho phép domain trên Auth
+
+Authentication → Settings → **Authorized domains** → thêm:
+
+- `quan-ly-tickets.web.app`
+- `quan-ly-tickets.firebaseapp.com`
+
 ## Chạy local
 
 ### 1. Cài dependency
 
 ```bash
-cd web
 npm install
 ```
 

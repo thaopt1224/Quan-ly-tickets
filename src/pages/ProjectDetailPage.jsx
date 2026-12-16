@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Modal from '../components/Modal'
+import DescriptionField from '../components/DescriptionField'
 import TicketComments from '../components/TicketComments'
 import {
   TICKET_PRIORITY,
@@ -36,6 +37,66 @@ const emptyTicketForm = {
   estimatedHours: '',
 }
 
+// Cột có thể sắp xếp; firstDir = chiều khi bấm lần đầu (chiều hữu ích nhất của cột đó)
+const SORT_COLUMNS = {
+  ticket: { label: 'Ticket', firstDir: 'desc' }, // mới nhất trước
+  status: { label: 'Status', firstDir: 'asc' }, // theo quy trình To Do → Closed
+  priority: { label: 'Priority', firstDir: 'desc' }, // Khẩn cấp trước
+  tags: { label: 'Tags', firstDir: 'asc' }, // A → Z
+}
+
+const STATUS_ORDER = Object.fromEntries(TICKET_STATUS.map((s, i) => [s.value, i]))
+const PRIORITY_ORDER = Object.fromEntries(TICKET_PRIORITY.map((p, i) => [p.value, i]))
+
+function sortTickets(list, { key, dir }, tagsById) {
+  const sign = dir === 'asc' ? 1 : -1
+  const byNumberDesc = (a, b) => (b.ticketNumber || 0) - (a.ticketNumber || 0)
+  const tagLabel = (t) =>
+    (t.tagIds || [])
+      .map((id) => tagsById[id]?.name)
+      .filter(Boolean)
+      .sort((x, y) => x.localeCompare(y, 'vi'))
+      .join(', ')
+
+  return [...list].sort((a, b) => {
+    let diff = 0
+    if (key === 'ticket') {
+      diff = (a.ticketNumber || 0) - (b.ticketNumber || 0)
+    } else if (key === 'status') {
+      diff = (STATUS_ORDER[a.status] ?? 99) - (STATUS_ORDER[b.status] ?? 99)
+    } else if (key === 'priority') {
+      diff = (PRIORITY_ORDER[a.priority] ?? -1) - (PRIORITY_ORDER[b.priority] ?? -1)
+    } else if (key === 'tags') {
+      const ta = tagLabel(a)
+      const tb = tagLabel(b)
+      // Ticket không có tag luôn nằm cuối, bất kể chiều sắp xếp
+      if (!ta || !tb) return ta === tb ? byNumberDesc(a, b) : ta ? -1 : 1
+      diff = ta.localeCompare(tb, 'vi')
+    }
+    return diff * sign || byNumberDesc(a, b)
+  })
+}
+
+function SortHeader({ column, sort, onSort }) {
+  const active = sort.key === column
+  const arrow = active ? (sort.dir === 'asc' ? '↑' : '↓') : '↕'
+  return (
+    <th aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        className={active ? 'sort-btn active' : 'sort-btn'}
+        onClick={() => onSort(column)}
+        title="Bấm để sắp xếp"
+      >
+        {SORT_COLUMNS[column].label}
+        <span className="sort-arrow" aria-hidden="true">
+          {arrow}
+        </span>
+      </button>
+    </th>
+  )
+}
+
 export default function ProjectDetailPage() {
   const { projectId } = useParams()
   const { user, isAdmin, canManageProjects } = useAuth()
@@ -60,6 +121,8 @@ export default function ProjectDetailPage() {
 
   const [ticketModal, setTicketModal] = useState(null)
   const [ticketForm, setTicketForm] = useState(emptyTicketForm)
+  const [ticketError, setTicketError] = useState('')
+  const isCreatingTicket = ticketModal === 'create'
   const [sprintModal, setSprintModal] = useState(false)
   const [tagModal, setTagModal] = useState(false)
   const [sprintForm, setSprintForm] = useState({
@@ -104,6 +167,20 @@ export default function ProjectDetailPage() {
 
   const tagsById = useMemo(() => Object.fromEntries(tags.map((t) => [t.id, t])), [tags])
   const sprintsById = useMemo(() => Object.fromEntries(sprints.map((s) => [s.id, s])), [sprints])
+
+  const [sort, setSort] = useState({ key: 'ticket', dir: 'desc' })
+  const sortedTickets = useMemo(
+    () => sortTickets(tickets, sort, tagsById),
+    [tickets, sort, tagsById],
+  )
+
+  function handleSort(column) {
+    setSort((prev) =>
+      prev.key === column
+        ? { key: column, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key: column, dir: SORT_COLUMNS[column].firstDir },
+    )
+  }
 
   async function loadAll() {
     setLoading(true)
@@ -152,6 +229,7 @@ export default function ProjectDetailPage() {
 
   function openCreateTicket() {
     setTicketForm(emptyTicketForm)
+    setTicketError('')
     setTicketModal('create')
   }
 
@@ -169,6 +247,7 @@ export default function ProjectDetailPage() {
       dueDate: ticket.dueDate || '',
       estimatedHours: ticket.estimatedHours ?? '',
     })
+    setTicketError('')
     setTicketModal(ticket)
   }
 
@@ -184,7 +263,7 @@ export default function ProjectDetailPage() {
   async function handleSaveTicket(e) {
     e.preventDefault()
     setSubmitting(true)
-    setError('')
+    setTicketError('')
     try {
       const payload = {
         title: ticketForm.title,
@@ -213,7 +292,7 @@ export default function ProjectDetailPage() {
       setTicketModal(null)
       await loadAll()
     } catch (err) {
-      setError(err.message || 'Lưu ticket thất bại')
+      setTicketError(err.message || 'Lưu ticket thất bại')
     } finally {
       setSubmitting(false)
     }
@@ -420,11 +499,11 @@ export default function ProjectDetailPage() {
               <table className="data">
                 <thead>
                   <tr>
-                    <th>Ticket</th>
-                    <th>Status</th>
-                    <th>Priority</th>
+                    <SortHeader column="ticket" sort={sort} onSort={handleSort} />
+                    <SortHeader column="status" sort={sort} onSort={handleSort} />
+                    <SortHeader column="priority" sort={sort} onSort={handleSort} />
                     <th>Assignees</th>
-                    <th>Tags</th>
+                    <SortHeader column="tags" sort={sort} onSort={handleSort} />
                     <th></th>
                   </tr>
                 </thead>
@@ -436,13 +515,13 @@ export default function ProjectDetailPage() {
                       </td>
                     </tr>
                   ) : (
-                    tickets.map((ticket) => (
+                    sortedTickets.map((ticket) => (
                       <tr key={ticket.id}>
                         <td>
-                          <strong>
+                          <div className="ticket-code">
                             {project.key}-{ticket.ticketNumber}
-                          </strong>
-                          <div>{ticket.title}</div>
+                          </div>
+                          <div className="ticket-title">{ticket.title}</div>
                           <div className="muted" style={{ fontSize: '0.8rem' }}>
                             {labelOf(TICKET_TYPES, ticket.ticketType)}
                             {ticket.sprintId
@@ -607,10 +686,40 @@ export default function ProjectDetailPage() {
 
       {ticketModal && (
         <Modal
-          title={ticketModal === 'create' ? 'Tạo ticket' : `Sửa ${project.key}-${ticketModal.ticketNumber}`}
+          title={
+            isCreatingTicket
+              ? 'Tạo ticket'
+              : `${project.key}-${ticketModal.ticketNumber} · ${ticketModal.title}`
+          }
           onClose={() => setTicketModal(null)}
+          size={isCreatingTicket ? 'lg' : 'wide'}
+          bodyClassName={isCreatingTicket ? '' : 'ticket-detail'}
+          footer={
+            <>
+              {ticketError ? (
+                <div className="error-box">{ticketError}</div>
+              ) : (
+                <span className="muted spacer" style={{ fontSize: '0.85rem' }}>
+                  {!isCreatingTicket &&
+                    `Người tạo: ${usersById[ticketModal.reporterId]?.fullName || '—'}`}
+                </span>
+              )}
+              <button className="btn btn-ghost" type="button" onClick={() => setTicketModal(null)}>
+                Huỷ
+              </button>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                form="ticket-form"
+                disabled={submitting}
+              >
+                {submitting ? 'Đang lưu...' : isCreatingTicket ? 'Tạo ticket' : 'Lưu ticket'}
+              </button>
+            </>
+          }
         >
-          <form className="form" onSubmit={handleSaveTicket}>
+          <div className={isCreatingTicket ? '' : 'ticket-pane'}>
+          <form id="ticket-form" className="form" onSubmit={handleSaveTicket}>
             <div className="form-row">
               <label>Title</label>
               <input
@@ -620,13 +729,14 @@ export default function ProjectDetailPage() {
               />
             </div>
             <div className="form-row">
-              <label>Mô tả</label>
-              <textarea
+              <label htmlFor="ticket-description">Mô tả</label>
+              <DescriptionField
                 value={ticketForm.description}
-                onChange={(e) => setTicketForm((p) => ({ ...p, description: e.target.value }))}
+                onChange={(description) => setTicketForm((p) => ({ ...p, description }))}
+                alwaysEdit={isCreatingTicket}
               />
             </div>
-            <div className="meta-grid">
+            <div className="meta-grid cols-3">
               <div className="form-row">
                 <label>Status</label>
                 <select
@@ -696,19 +806,20 @@ export default function ProjectDetailPage() {
                   onChange={(e) => setTicketForm((p) => ({ ...p, dueDate: e.target.value }))}
                 />
               </div>
+              <div className="form-row">
+                <label>Estimate (hours)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={ticketForm.estimatedHours}
+                  onChange={(e) =>
+                    setTicketForm((p) => ({ ...p, estimatedHours: e.target.value }))
+                  }
+                />
+              </div>
             </div>
-            <div className="form-row">
-              <label>Estimate (hours)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                value={ticketForm.estimatedHours}
-                onChange={(e) =>
-                  setTicketForm((p) => ({ ...p, estimatedHours: e.target.value }))
-                }
-              />
-            </div>
+            <div className="pick-grid">
             <div className="form-row">
               <label>Assignees</label>
               <div className="checkbox-list">
@@ -743,24 +854,20 @@ export default function ProjectDetailPage() {
                 )}
               </div>
             </div>
-            <div className="form-actions">
-              <button className="btn btn-primary" type="submit" disabled={submitting}>
-                {submitting ? 'Đang lưu...' : 'Lưu ticket'}
-              </button>
-              <button className="btn btn-ghost" type="button" onClick={() => setTicketModal(null)}>
-                Huỷ
-              </button>
             </div>
           </form>
-          {ticketModal !== 'create' && (
-            <TicketComments
-              ticketId={ticketModal.id}
-              projectId={projectId}
-              currentUser={user}
-              isAdmin={isAdmin}
-              members={memberUsers}
-              usersById={usersById}
-            />
+          </div>
+          {!isCreatingTicket && (
+            <div className="ticket-pane ticket-pane-talk">
+              <TicketComments
+                ticketId={ticketModal.id}
+                projectId={projectId}
+                currentUser={user}
+                isAdmin={isAdmin}
+                members={memberUsers}
+                usersById={usersById}
+              />
+            </div>
           )}
         </Modal>
       )}

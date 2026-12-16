@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { LinkifiedText } from '../lib/linkify'
 import {
   COMMENT_MAX_LENGTH,
   addComment,
@@ -52,25 +53,37 @@ function formatTime(ts) {
   })
 }
 
-function CommentBody({ content, mentionedUsers, currentUserId }) {
-  const re = mentionRegex(mentionedUsers)
-  if (!re) return <div className="comment-body">{content}</div>
-
-  const idByName = new Map(mentionedUsers.map((u) => [u.fullName, u.id]))
+// Tô @mention trong một đoạn chữ thường (không chứa link)
+function renderMentions(text, re, idByName, currentUserId, keyPrefix) {
+  if (!re) return text
   const parts = []
   let last = 0
-  for (const m of content.matchAll(re)) {
-    if (m.index > last) parts.push(content.slice(last, m.index))
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) parts.push(text.slice(last, m.index))
     const isMe = idByName.get(m[1]) === currentUserId
     parts.push(
-      <span key={m.index} className={isMe ? 'mention mention-me' : 'mention'}>
+      <span key={`${keyPrefix}-${m.index}`} className={isMe ? 'mention mention-me' : 'mention'}>
         {m[0]}
       </span>,
     )
     last = m.index + m[0].length
   }
-  if (last < content.length) parts.push(content.slice(last))
-  return <div className="comment-body">{parts}</div>
+  if (last < text.length) parts.push(text.slice(last))
+  return <Fragment key={keyPrefix}>{parts}</Fragment>
+}
+
+function CommentBody({ content, mentionedUsers, currentUserId }) {
+  const re = mentionRegex(mentionedUsers)
+  const idByName = new Map(mentionedUsers.map((u) => [u.fullName, u.id]))
+  // Tách link trước để "@" nằm trong URL không bị hiểu nhầm là mention
+  return (
+    <div className="comment-body">
+      <LinkifiedText
+        text={content}
+        renderText={(seg, i) => renderMentions(seg, re, idByName, currentUserId, `t${i}`)}
+      />
+    </div>
+  )
 }
 
 /**
@@ -94,6 +107,13 @@ export default function TicketComments({
   const [mention, setMention] = useState(null) // { start, query } khi đang gõ @
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef(null)
+  const scrollRef = useRef(null)
+
+  // Luôn hiện trao đổi mới nhất (cuối danh sách), giống khung chat
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [comments, loading])
 
   const mentionable = useMemo(
     () => members.filter((u) => u.id !== currentUser.uid),
@@ -220,22 +240,29 @@ export default function TicketComments({
 
   return (
     <section className="comments">
-      <h3>Bình luận {comments.length > 0 && <span className="muted">({comments.length})</span>}</h3>
+      <div className="comments-head">
+        <h3>
+          Trao đổi {comments.length > 0 && <span className="muted">({comments.length})</span>}
+        </h3>
+        <p className="muted">Thảo luận, cập nhật tiến độ, gõ @ để nhắc thành viên.</p>
+      </div>
 
       {error && <div className="error-box">{error}</div>}
 
+      <div className="comment-scroll" ref={scrollRef}>
       {loading ? (
-        <p className="muted">Đang tải bình luận...</p>
+        <p className="muted comment-empty">Đang tải bình luận...</p>
       ) : comments.length === 0 ? (
-        <p className="muted">Chưa có bình luận nào.</p>
+        <p className="muted comment-empty">Chưa có trao đổi nào. Hãy bắt đầu bằng một bình luận.</p>
       ) : (
         <ul className="comment-list">
           {comments.map((c) => {
             const author = usersById[c.userId]
             const mentionedUsers = (c.mentionIds || []).map((id) => usersById[id]).filter(Boolean)
-            const canDelete = c.userId === currentUser.uid || isAdmin
+            const mine = c.userId === currentUser.uid
+            const canDelete = mine || isAdmin
             return (
-              <li key={c.id} className="comment">
+              <li key={c.id} className={mine ? 'comment mine' : 'comment'}>
                 <div className="comment-head">
                   <strong>{author?.fullName || 'Người dùng đã rời'}</strong>
                   <span className="muted">{formatTime(c.createdAt)}</span>
@@ -259,6 +286,7 @@ export default function TicketComments({
           })}
         </ul>
       )}
+      </div>
 
       <div className="comment-compose">
         <div className="mention-box">
@@ -271,7 +299,7 @@ export default function TicketComments({
             onBlur={() => setTimeout(() => setMention(null), 150)}
             placeholder="Viết bình luận... Gõ @ để nhắc tên thành viên"
             maxLength={COMMENT_MAX_LENGTH}
-            rows={3}
+            rows={2}
           />
           {mention && suggestions.length > 0 && (
             <ul className="mention-menu" role="listbox">
@@ -295,6 +323,7 @@ export default function TicketComments({
           )}
         </div>
         <div className="form-actions">
+          <span className="muted comment-hint">Ctrl + Enter để gửi</span>
           <button
             type="button"
             className="btn btn-primary"
@@ -303,7 +332,6 @@ export default function TicketComments({
           >
             {sending ? 'Đang gửi...' : 'Gửi bình luận'}
           </button>
-          <span className="muted comment-hint">Ctrl + Enter để gửi</span>
         </div>
       </div>
     </section>

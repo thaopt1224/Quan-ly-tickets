@@ -432,6 +432,57 @@ table.data tr:hover td {
   background: #fafbfd;
 }
 
+/* Tiêu đề cột sắp xếp được */
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.3rem;
+  margin: -0.2rem -0.3rem;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sort-btn:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.sort-btn.active {
+  color: var(--brand-strong);
+}
+
+.sort-arrow {
+  font-size: 0.85rem;
+  opacity: 0.45;
+}
+
+.sort-btn.active .sort-arrow {
+  opacity: 1;
+}
+
+.ticket-code {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.ticket-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0.1rem 0;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -486,25 +537,161 @@ table.data tr:hover td {
   inset: 0;
   background: rgba(15, 23, 42, 0.4);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 1rem;
   z-index: 50;
 }
 
 .modal {
+  display: flex;
+  flex-direction: column;
   max-height: calc(100vh - 2rem);
-  overflow-y: auto;
+  max-height: calc(100dvh - 2rem);
   width: min(560px, 100%);
   background: white;
   border-radius: 16px;
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
-  padding: 1.2rem;
+  overflow: hidden;
+}
+
+.modal-lg {
+  width: min(780px, 100%);
+}
+
+.modal-wide {
+  width: min(1240px, 100%);
+  height: calc(100vh - 2rem);
+  height: calc(100dvh - 2rem);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 1.2rem;
+  border-bottom: 1px solid var(--border);
 }
 
 .modal h2 {
-  margin: 0 0 1rem;
-  font-size: 1.2rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.modal-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.1rem 1.2rem;
+}
+
+.modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 1.2rem;
+  border-top: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.modal-foot .spacer {
+  flex: 1;
+}
+
+.modal-foot .error-box {
+  flex: 1;
+  padding: 0.45rem 0.7rem;
+}
+
+/* ---------- Chi tiết ticket: 2 cột (thông tin | trao đổi) ---------- */
+.modal-body.ticket-detail {
+  padding: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+.ticket-pane {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.1rem 1.2rem;
+}
+
+.ticket-pane-talk {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  background: #fbfcfe;
+}
+
+.meta-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Ô date có bề rộng tối thiểu riêng → cho phép co lại theo cột */
+.meta-grid > *,
+.meta-grid input,
+.meta-grid select {
+  min-width: 0;
+}
+
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .modal-body.ticket-detail {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .ticket-pane {
+    overflow: visible;
+  }
+
+  .ticket-pane-talk {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+
+  .meta-grid.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .pick-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .empty {
@@ -528,6 +715,15 @@ table.data tr:hover td {
   align-items: center;
   gap: 0.5rem;
   font-weight: 500;
+}
+
+/* .form-row input đặt width 100% → checkbox bị kéo giãn; trả về kích thước gốc */
+.checkbox-list input[type='checkbox'] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
 }
 
 .meta-grid {
@@ -626,16 +822,40 @@ table.data tr:hover td {
 
 /* ---------- Bình luận & mention ---------- */
 .comments {
-  margin-top: 1.25rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-  display: grid;
-  gap: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
-.comments h3 {
+.comments-head {
+  padding: 0.9rem 1.2rem 0.6rem;
+}
+
+.comments-head h3 {
   margin: 0;
   font-size: 1rem;
+}
+
+.comments-head p {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+}
+
+.comments > .error-box {
+  margin: 0 1.2rem 0.6rem;
+}
+
+.comment-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.25rem 1.2rem 0.9rem;
+}
+
+.comment-empty {
+  margin: 2rem 0;
+  text-align: center;
 }
 
 .comment-list {
@@ -647,9 +867,15 @@ table.data tr:hover td {
 }
 
 .comment {
-  background: var(--surface-2);
+  background: white;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 0.6rem 0.75rem;
+}
+
+.comment.mine {
+  background: var(--brand-soft);
+  border-color: #cbe8de;
 }
 
 .comment-head {
@@ -688,6 +914,21 @@ table.data tr:hover td {
 .comment-compose {
   display: grid;
   gap: 0.5rem;
+  padding: 0.75rem 1.2rem 0.9rem;
+  border-top: 1px solid var(--border);
+  background: white;
+}
+
+.comment-compose .form-actions {
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* Màn hình hẹp: khung trao đổi nằm dưới form, không cuộn riêng */
+@media (max-width: 900px) {
+  .comment-scroll {
+    overflow: visible;
+  }
 }
 
 .mention-box {
@@ -707,8 +948,10 @@ table.data tr:hover td {
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(100% + 4px);
+  bottom: calc(100% + 4px);
   z-index: 10;
+  max-height: 260px;
+  overflow-y: auto;
   list-style: none;
   margin: 0;
   padding: 0.25rem;
@@ -743,4 +986,56 @@ table.data tr:hover td {
 .comment-hint {
   font-size: 0.8rem;
   align-self: center;
+}
+
+/* ---------- Link trong văn bản & mô tả dạng xem ---------- */
+.text-link {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+
+.text-link:hover {
+  color: #1e3a8a;
+}
+
+.desc-view {
+  position: relative;
+  min-height: 110px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: white;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+}
+
+.desc-view:hover,
+.desc-view:focus-visible {
+  border-color: var(--brand);
+  outline: none;
+}
+
+.desc-edit-hint {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.desc-view:hover .desc-edit-hint,
+.desc-view:focus-visible .desc-edit-hint {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desc-edit-hint {
+    transition: none;
+  }
 }

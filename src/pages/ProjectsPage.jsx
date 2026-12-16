@@ -6,7 +6,7 @@ import { listActiveUsers } from '../services/authService'
 import { createProject, listProjectsForUser } from '../services/projectService'
 
 export default function ProjectsPage() {
-  const { user } = useAuth()
+  const { user, canManageProjects } = useAuth()
   const [projects, setProjects] = useState([])
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
@@ -77,9 +77,11 @@ export default function ProjectsPage() {
           <h1>Projects</h1>
           <p>Danh sách dự án bạn đang tham gia.</p>
         </div>
-        <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
-          + Tạo project
-        </button>
+        {canManageProjects && (
+          <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
+            + Tạo project
+          </button>
+        )}
       </div>
 
       {error && <div className="error-box" style={{ marginBottom: '1rem' }}>{error}</div>}
@@ -88,7 +90,11 @@ export default function ProjectsPage() {
         <div className="empty">Đang tải projects...</div>
       ) : projects.length === 0 ? (
         <div className="panel">
-          <div className="empty">Chưa có project nào. Hãy tạo project đầu tiên.</div>
+          <div className="empty">
+            {canManageProjects
+              ? 'Chưa có project nào. Hãy tạo project đầu tiên.'
+              : 'Bạn chưa được thêm vào project nào. Hãy liên hệ admin hoặc manager.'}
+          </div>
         </div>
       ) : (
         <div className="grid-cards">
@@ -102,7 +108,7 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      {open && (
+      {open && canManageProjects && (
         <Modal title="Tạo project mới" onClose={() => setOpen(false)}>
           <form className="form" onSubmit={handleCreate}>
             <div className="form-row">

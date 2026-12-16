@@ -1,6 +1,7 @@
 import {
   createUserWithEmailAndPassword,
   deleteUser,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
@@ -83,51 +84,6 @@ export async function ensureBootstrapAdmin(uid) {
   return getUserProfile(uid)
 }
 
-/** Ép nâng user hiện tại lên admin (khi hệ thống chưa có admin) */
-export async function claimAdmin(uid, firebaseUser = null) {
-  if (!uid) throw new Error('Chưa đăng nhập')
-
-  let profile = await getUserProfile(uid)
-  if (!profile && firebaseUser) {
-    profile = await ensureUserProfile(firebaseUser)
-  }
-  if (!profile) {
-    throw new Error(
-      'Chưa tạo được hồ sơ Firestore. Hãy mở quyền ghi Firestore (rules) rồi thử lại.',
-    )
-  }
-
-  let adminExists = false
-  try {
-    adminExists = await hasAnyAdmin()
-  } catch {
-    adminExists = false
-  }
-
-  // Cho phép nếu chưa có admin, hoặc chính user này đã là admin duy nhất đang claim lại
-  if (adminExists && profile.role !== ROLES.ADMIN) {
-    const admins = await getDocs(
-      query(collection(db, 'users'), where('role', '==', ROLES.ADMIN)),
-    )
-    const otherAdmin = admins.docs.some((d) => d.id !== uid)
-    if (otherAdmin) {
-      throw new Error('Hệ thống đã có admin. Không thể tự nhận quyền.')
-    }
-  }
-
-  await setDoc(
-    doc(db, 'users', uid),
-    {
-      role: ROLES.ADMIN,
-      isActive: true,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  )
-  await markAppBootstrapped(uid)
-  return getUserProfile(uid)
-}
-
 export async function registerBootstrapAdmin({ email, password, fullName }) {
   const allowed = await canBootstrapRegister()
   if (!allowed) {
@@ -179,6 +135,8 @@ export async function registerWithInvite({ email, password, fullName, inviteToke
       role: invite.role || ROLES.MEMBER,
       isActive: true,
       invitedBy: invite.invitedBy || null,
+      // Firestore rules dùng token này để xác minh role được cấp đúng theo lời mời
+      inviteToken,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
@@ -206,6 +164,25 @@ export async function registerUser({ email, password, fullName, inviteToken }) {
 export async function loginUser(email, password) {
   const cred = await signInWithEmailAndPassword(auth, normalizeEmail(email), password)
   return cred.user
+}
+
+/** Gửi email đặt lại mật khẩu (link do Firebase Auth xử lý) */
+export async function sendResetPasswordEmail(email) {
+  auth.languageCode = 'vi'
+  const normalized = normalizeEmail(email)
+  try {
+    // Sau khi đổi mật khẩu, trang của Firebase có nút "Tiếp tục" quay về /login
+    await sendPasswordResetEmail(auth, normalized, {
+      url: `${window.location.origin}/login`,
+    })
+  } catch (err) {
+    // Domain hiện tại chưa nằm trong Authorized domains → gửi không kèm link quay lại
+    if (err?.code === 'auth/unauthorized-continue-uri') {
+      await sendPasswordResetEmail(auth, normalized)
+      return
+    }
+    throw err
+  }
 }
 
 export async function logoutUser() {

@@ -1,9 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged } from 'firebase/auth'
 import { auth, firebaseReady } from '../lib/firebase'
-import { ROLES } from '../lib/constants'
+import { ROLES, canManageProjects } from '../lib/constants'
 import {
-  claimAdmin,
   ensureBootstrapAdmin,
   ensureUserProfile,
   loginUser,
@@ -77,17 +76,11 @@ export function AuthProvider({ children }) {
       firebaseReady,
       bootstrapError,
       isAdmin: profile?.role === ROLES.ADMIN,
+      canManageProjects: canManageProjects(profile?.role),
       login: loginUser,
       registerBootstrap: registerBootstrapAdmin,
       registerWithInvite,
       logout: logoutUser,
-      claimAdminRole: async () => {
-        if (!user) throw new Error('Chưa đăng nhập')
-        const updated = await claimAdmin(user.uid, user)
-        setProfile(updated)
-        setBootstrapError('')
-        return updated
-      },
       refreshProfile: async () => {
         if (!user) return
         const userProfile = await ensureUserProfile(user)

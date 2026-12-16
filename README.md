@@ -110,6 +110,8 @@ web/src
 
 ## Map schema SQL → Firestore
 
+> Tài liệu đầy đủ về cấu trúc DB (sơ đồ, từng field, phân quyền, hạn chế): [docs/DATABASE.md](docs/DATABASE.md)
+
 | SQL table         | Firestore collection / field      |
 |-------------------|-----------------------------------|
 | users             | `users/{uid}`                     |

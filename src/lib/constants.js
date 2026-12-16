@@ -4,6 +4,11 @@ export const ROLES = {
   MEMBER: 'member',
 }
 
+/** Admin và manager được tạo project, thêm/xoá thành viên project */
+export function canManageProjects(role) {
+  return role === ROLES.ADMIN || role === ROLES.MANAGER
+}
+
 export const TICKET_STATUS = [
   { value: 'todo', label: 'To Do' },
   { value: 'in_progress', label: 'In Progress' },

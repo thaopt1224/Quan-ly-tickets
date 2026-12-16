@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Modal from '../components/Modal'
+import TicketComments from '../components/TicketComments'
 import {
   TICKET_PRIORITY,
   TICKET_STATUS,
@@ -11,7 +12,12 @@ import {
 } from '../lib/constants'
 import { useAuth } from '../context/AuthContext'
 import { listActiveUsers } from '../services/authService'
-import { getProject, listProjectMembers } from '../services/projectService'
+import {
+  addProjectMember,
+  getProject,
+  listProjectMembers,
+  removeProjectMember,
+} from '../services/projectService'
 import { createSprint, listSprints } from '../services/sprintService'
 import { createTag, listTags } from '../services/tagService'
 import { createTicket, deleteTicket, listTickets, updateTicket } from '../services/ticketService'
@@ -32,7 +38,7 @@ const emptyTicketForm = {
 
 export default function ProjectDetailPage() {
   const { projectId } = useParams()
-  const { user } = useAuth()
+  const { user, isAdmin, canManageProjects } = useAuth()
 
   const [project, setProject] = useState(null)
   const [tickets, setTickets] = useState([])
@@ -64,11 +70,37 @@ export default function ProjectDetailPage() {
   })
   const [tagForm, setTagForm] = useState({ name: '', color: TAG_COLORS[0] })
   const [submitting, setSubmitting] = useState(false)
+  const [addMemberId, setAddMemberId] = useState('')
+  const [memberBusy, setMemberBusy] = useState(false)
 
   const memberUsers = useMemo(
     () => members.map((m) => usersById[m.userId]).filter(Boolean),
     [members, usersById],
   )
+
+  // Thành viên kèm role trong project; owner lên đầu
+  const memberRows = useMemo(
+    () =>
+      members
+        .map((m) => ({ ...m, user: usersById[m.userId] }))
+        .filter((m) => m.user)
+        .sort((a, b) =>
+          a.role === 'owner'
+            ? -1
+            : b.role === 'owner'
+              ? 1
+              : (a.user.fullName || '').localeCompare(b.user.fullName || ''),
+        ),
+    [members, usersById],
+  )
+
+  // User đang hoạt động nhưng chưa thuộc project → có thể thêm
+  const addableUsers = useMemo(() => {
+    const inProject = new Set(members.map((m) => m.userId))
+    return Object.values(usersById)
+      .filter((u) => !inProject.has(u.id))
+      .sort((a, b) => (a.fullName || '').localeCompare(b.fullName || ''))
+  }, [members, usersById])
 
   const tagsById = useMemo(() => Object.fromEntries(tags.map((t) => [t.id, t])), [tags])
   const sprintsById = useMemo(() => Object.fromEntries(sprints.map((s) => [s.id, s])), [sprints])
@@ -194,6 +226,47 @@ export default function ProjectDetailPage() {
       await loadAll()
     } catch (err) {
       setError(err.message || 'Xoá ticket thất bại')
+    }
+  }
+
+  async function reloadMembers() {
+    setMembers(await listProjectMembers(projectId))
+  }
+
+  async function handleAddMember(e) {
+    e.preventDefault()
+    if (!addMemberId) return
+    setMemberBusy(true)
+    setError('')
+    try {
+      await addProjectMember(projectId, addMemberId)
+      setAddMemberId('')
+      await reloadMembers()
+    } catch (err) {
+      setError(err.message || 'Thêm thành viên thất bại')
+    } finally {
+      setMemberBusy(false)
+    }
+  }
+
+  async function handleRemoveMember(member) {
+    const name = member.user?.fullName || 'thành viên này'
+    if (
+      !window.confirm(
+        `Xoá ${name} khỏi project?\nCác ticket đang giao cho người này vẫn giữ nguyên.`,
+      )
+    ) {
+      return
+    }
+    setMemberBusy(true)
+    setError('')
+    try {
+      await removeProjectMember(projectId, member.userId)
+      await reloadMembers()
+    } catch (err) {
+      setError(err.message || 'Xoá thành viên thất bại')
+    } finally {
+      setMemberBusy(false)
     }
   }
 
@@ -416,7 +489,7 @@ export default function ProjectDetailPage() {
                               type="button"
                               onClick={() => openEditTicket(ticket)}
                             >
-                              Sửa
+                              Chi tiết
                             </button>
                             <button
                               className="btn btn-danger"
@@ -438,20 +511,59 @@ export default function ProjectDetailPage() {
 
         <div className="stack">
           <div className="panel panel-body">
-            <h3 style={{ marginTop: 0 }}>Thành viên</h3>
-            {memberUsers.length === 0 ? (
+            <h3 style={{ marginTop: 0 }}>Thành viên ({memberRows.length})</h3>
+            {memberRows.length === 0 ? (
               <p className="muted">Chưa có thành viên.</p>
             ) : (
               <div className="stack" style={{ gap: '0.45rem' }}>
-                {memberUsers.map((u) => (
-                  <div key={u.id}>
-                    <strong>{u.fullName}</strong>
-                    <div className="muted" style={{ fontSize: '0.82rem' }}>
-                      {u.email}
+                {memberRows.map((m) => (
+                  <div key={m.userId} className="member-row">
+                    <div>
+                      <strong>{m.user.fullName}</strong>
+                      {m.role === 'owner' && <span className="member-role">Owner</span>}
+                      <div className="muted" style={{ fontSize: '0.82rem' }}>
+                        {m.user.email}
+                      </div>
                     </div>
+                    {canManageProjects && m.role !== 'owner' && (
+                      <button
+                        type="button"
+                        className="link-btn danger"
+                        disabled={memberBusy}
+                        onClick={() => handleRemoveMember(m)}
+                        title="Xoá khỏi project"
+                      >
+                        Xoá
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
+            )}
+            {canManageProjects && (
+              <form className="member-add" onSubmit={handleAddMember}>
+                <select
+                  value={addMemberId}
+                  onChange={(e) => setAddMemberId(e.target.value)}
+                  aria-label="Chọn người để thêm vào project"
+                >
+                  <option value="">
+                    {addableUsers.length === 0 ? 'Không còn ai để thêm' : 'Thêm thành viên...'}
+                  </option>
+                  {addableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} ({u.email})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!addMemberId || memberBusy}
+                >
+                  Thêm
+                </button>
+              </form>
             )}
           </div>
 
@@ -640,6 +752,16 @@ export default function ProjectDetailPage() {
               </button>
             </div>
           </form>
+          {ticketModal !== 'create' && (
+            <TicketComments
+              ticketId={ticketModal.id}
+              projectId={projectId}
+              currentUser={user}
+              isAdmin={isAdmin}
+              members={memberUsers}
+              usersById={usersById}
+            />
+          )}
         </Modal>
       )}
 

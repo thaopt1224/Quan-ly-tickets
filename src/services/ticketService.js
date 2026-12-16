@@ -13,6 +13,7 @@ import {
   where,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
+import { deleteCommentsOfTicket } from './commentService'
 
 export async function createTicket(projectId, payload) {
   const projectRef = doc(db, 'projects', projectId)
@@ -58,6 +59,12 @@ export async function updateTicket(ticketId, data) {
 
 export async function deleteTicket(ticketId) {
   await deleteDoc(doc(db, 'tickets', ticketId))
+  try {
+    await deleteCommentsOfTicket(ticketId)
+  } catch (err) {
+    // Ticket đã xoá; comment sót lại không hiển thị ở đâu nên chỉ ghi log
+    console.warn('Không dọn được comment của ticket', ticketId, err)
+  }
 }
 
 export async function getTicket(ticketId) {

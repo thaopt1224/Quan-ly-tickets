@@ -18,6 +18,36 @@ service cloud.firestore {
       return signedIn() && userDoc().role == 'admin';
     }
 
+    // Admin + manager: tạo project, thêm/xoá thành viên project
+    function canManageProjects() {
+      return signedIn() && userDoc().role in ['admin', 'manager'];
+    }
+
+    // Đã có admin đầu tiên → không ai được tự cấp quyền nữa
+    function appBootstrapped() {
+      return exists(/databases/$(database)/documents/settings/app)
+        && get(/databases/$(database)/documents/settings/app).data.bootstrapped == true;
+    }
+
+    // Hồ sơ user khớp một lời mời còn hiệu lực (email + role đúng như admin đã mời)
+    function matchesPendingInvite(data) {
+      let token = data.get('inviteToken', '');
+      let path = /databases/$(database)/documents/invites/$(token);
+      return token is string
+        && token.size() > 0
+        && exists(path)
+        && get(path).data.status == 'pending'
+        && get(path).data.email == data.email
+        && get(path).data.role == data.role
+        && request.auth.token.email == data.email;
+    }
+
+    // User tự sửa hồ sơ nhưng không đổi quyền / trạng thái của chính mình
+    function keepsPrivileges() {
+      return request.resource.data.get('role', null) == resource.data.get('role', null)
+        && request.resource.data.get('isActive', null) == resource.data.get('isActive', null);
+    }
+
     match /settings/{docId} {
       allow read: if true;
       allow create: if signedIn()
@@ -31,8 +61,17 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if signedIn();
-      allow create: if isSelf(userId);
-      allow update: if isSelf(userId) || isAdmin();
+      allow create: if isSelf(userId) && (
+        !appBootstrapped()
+        || request.resource.data.role == 'member'
+        || matchesPendingInvite(request.resource.data)
+      );
+      allow update: if isAdmin()
+        || (isSelf(userId) && (
+          keepsPrivileges()
+          || !appBootstrapped()
+          || matchesPendingInvite(request.resource.data)
+        ));
     }
 
     match /invites/{inviteId} {
@@ -48,15 +87,40 @@ service cloud.firestore {
     }
 
     match /projects/{projectId} {
-      allow read, create, update, delete: if signedIn();
+      allow read: if signedIn();
+      allow create: if canManageProjects()
+        && request.resource.data.createdBy == request.auth.uid;
+      // Member chỉ được tăng bộ đếm ticket (khi tạo ticket)
+      allow update: if canManageProjects()
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['ticketCounter', 'updatedAt']));
+      allow delete: if canManageProjects();
     }
 
     match /project_members/{memberId} {
-      allow read, create, update, delete: if signedIn();
+      allow read: if signedIn();
+      allow create, update, delete: if canManageProjects();
     }
 
     match /tickets/{ticketId} {
       allow read, create, update, delete: if signedIn();
+    }
+
+    match /comments/{commentId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 5000
+        && request.resource.data.mentionIds is list;
+      // Người viết, admin, hoặc dọn comment của ticket đã bị xoá
+      allow delete: if signedIn() && (
+        resource.data.userId == request.auth.uid
+        || isAdmin()
+        || !exists(/databases/$(database)/documents/tickets/$(resource.data.ticketId))
+      );
     }
 
     match /sprints/{sprintId} {

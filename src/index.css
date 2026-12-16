@@ -332,6 +332,28 @@ button {
   font-weight: 600;
 }
 
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  color: var(--brand-strong);
+  text-decoration: underline;
+}
+
 .form-row input,
 .form-row select,
 .form-row textarea,
@@ -470,6 +492,8 @@ table.data tr:hover td {
 }
 
 .modal {
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
   width: min(560px, 100%);
   background: white;
   border-radius: 16px;
@@ -558,4 +582,165 @@ table.data tr:hover td {
   .user-chip {
     display: none;
   }
+}
+
+/* ---------- Thành viên project ---------- */
+.member-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.member-role {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.member-add {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.member-add select {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem 0.6rem;
+  font: inherit;
+  background: white;
+}
+
+.link-btn.danger {
+  color: var(--danger);
+}
+
+/* ---------- Bình luận & mention ---------- */
+.comments {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.comments h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.comment {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+}
+
+.comment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  margin-bottom: 0.25rem;
+}
+
+.comment-delete {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.comment-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.92rem;
+}
+
+.mention {
+  color: var(--brand-strong);
+  background: var(--brand-soft);
+  border-radius: 4px;
+  padding: 0 0.15rem;
+  font-weight: 600;
+}
+
+.mention-me {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.comment-compose {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.mention-box {
+  position: relative;
+}
+
+.mention-box textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+  font: inherit;
+  resize: vertical;
+}
+
+.mention-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 10;
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.mention-option {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mention-option span {
+  font-size: 0.8rem;
+}
+
+.mention-option.active {
+  background: var(--brand-soft);
+}
+
+.comment-hint {
+  font-size: 0.8rem;
+  align-self: center;
 }
